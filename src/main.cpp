@@ -58,12 +58,13 @@ enum HwQueryId : uint8_t {
   HW_Q_SYS_INFO, // 0x0101 ×15: версії ПЗ/апаратури, кількість комірок (0x010F)
   HW_Q_MODEL,    // 0x0332 ×12: модель акумулятора (ESM-48100U2)
   HW_Q_SERIAL,   // 0x0340 ×10: серійний номер (20 байтів ASCII)
+  HW_Q_CYCLES,   // 0x7D6B ×1: Accumulated Cycle Times (повні цикли)
   HW_Q_COUNT
 };
 
 static const HwQuery HW_QUERIES[HW_Q_COUNT] = {
     {0x0000, 7}, {0x0042, 9}, {0x0022, 15},
-    {0x0012, 15}, {0x0101, 15}, {0x0332, 12}, {0x0340, 10},
+    {0x0012, 15}, {0x0101, 15}, {0x0332, 12}, {0x0340, 10}, {0x7D6B, 1},
 };
 
 
@@ -852,8 +853,7 @@ static uint8_t hw_parse_response(uint8_t addr_idx, uint8_t q) {
   }
 
   case HW_Q_ALARM:
-    m->cycles = ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) |
-                ((uint32_t)d[2] << 8) | d[3]; // 0x0042–0x0043 U32 BE
+    // 0x0042–0x0043 це Discharge Times (кількість епізодів розряду), а не повні цикли (0x7D6B)
     m->ah = ((uint32_t)d[4] << 24) | ((uint32_t)d[5] << 16) |
             ((uint32_t)d[6] << 8) | d[7];     // 0x0044–0x0045 U32 BE
     for (uint8_t i = 0; i < 5; i++)
@@ -894,6 +894,10 @@ static uint8_t hw_parse_response(uint8_t addr_idx, uint8_t q) {
     break;
 
   case HW_Q_SERIAL: // 0x0340 ×10: серійний номер (транслюється в PCS-485 дзеркало)
+    break;
+
+  case HW_Q_CYCLES: // 0x7D6B ×1: Accumulated Cycle Times (U16 BE)
+    m->cycles = ((uint16_t)d[0] << 8) | d[1];
     break;
 
   default:
