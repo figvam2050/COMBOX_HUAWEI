@@ -56,15 +56,16 @@ enum HwQueryId : uint8_t {
   HW_Q_FAST_COUNT,
   HW_Q_CELL_TEMP = HW_Q_FAST_COUNT, // 0x0012 ×15: температури 15 комірок
   HW_Q_SYS_INFO, // 0x0101 ×15: версії ПЗ/апаратури, кількість комірок (0x010F)
+  HW_Q_PCB_TEMP, // 0x020B ×2: температура плати BMS (U32 °C)
+  HW_Q_SERIAL,   // 0x0211 ×10: серійний номер (20 байтів ASCII)
   HW_Q_MODEL,    // 0x0332 ×12: модель акумулятора (ESM-48100U2)
-  HW_Q_SERIAL,   // 0x0340 ×10: серійний номер (20 байтів ASCII)
   HW_Q_CYCLES,   // 0x7D6B ×1: Accumulated Cycle Times (повні цикли)
   HW_Q_COUNT
 };
 
 static const HwQuery HW_QUERIES[HW_Q_COUNT] = {
     {0x0000, 7}, {0x0042, 9}, {0x0022, 15},
-    {0x0012, 15}, {0x0101, 15}, {0x0332, 12}, {0x0340, 10}, {0x7D6B, 1},
+    {0x0012, 15}, {0x0101, 15}, {0x020B, 2}, {0x0211, 10}, {0x0332, 12}, {0x7D6B, 1},
 };
 
 
@@ -335,7 +336,8 @@ typedef struct {
   uint8_t soh;           // 0x0004 %
   int16_t t_max;         // 0x0005 °C
   int16_t t_min;         // 0x0006 °C
-  uint32_t cycles;       // 0x0042–0x0043 U32 BE
+  int16_t pcb_temp;      // 0x020B °C (температура плати BMS)
+  uint32_t cycles;       // 0x7D6B U16 BE
   uint32_t ah;           // 0x0044–0x0045 U32 BE
   uint16_t alarm[5];     // 0x0046..0x004A (бітові мапи — §5.4)
   uint8_t ncell;         // 0x010F
@@ -890,10 +892,18 @@ static uint8_t hw_parse_response(uint8_t addr_idx, uint8_t q) {
     m->ncell = (uint8_t)(((uint16_t)(d[14 * 2] << 8) | d[14 * 2 + 1]) & 0xFFU);
     break;
 
-  case HW_Q_MODEL: // 0x0332 ×12: модель (транслюється в PCS-485 дзеркало)
+  case HW_Q_PCB_TEMP: { // 0x020B ×2: температура плати BMS (U32 BE, °C)
+    uint32_t t = ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) |
+                 ((uint32_t)d[2] << 8) | d[3];
+    if (t <= 120U)
+      m->pcb_temp = (int16_t)t;
+    break;
+  }
+
+  case HW_Q_SERIAL: // 0x0211 ×10: серійний номер (транслюється в PCS-485 дзеркало)
     break;
 
-  case HW_Q_SERIAL: // 0x0340 ×10: серійний номер (транслюється в PCS-485 дзеркало)
+  case HW_Q_MODEL: // 0x0332 ×12: модель (транслюється в PCS-485 дзеркало)
     break;
 
   case HW_Q_CYCLES: // 0x7D6B ×1: Accumulated Cycle Times (U16 BE)
@@ -952,10 +962,10 @@ static void hw_poll_service(uint32_t now) {
     hw_advance_addr();
     hw_next_slot_ms = now + HW_INTER_MODULE_MS;
   } else if (++hw_q_idx >= HW_Q_FAST_COUNT) {
-    // Раз на ~5 циклів кожного модуля додаємо один повільний запит для повного моніторингу на PCS-485
-    static uint8_t slow_tick[HW_MODULE_COUNT] = {0};
+    // Раз на 3 цикли кожного модуля додаємо 1 повільний запит (6 запитів по черзі → ~18 с повне коло)
+    static uint8_t slow_tick[HW_MODULE_COUNT] = {2, 2};
     static uint8_t slow_q[HW_MODULE_COUNT] = {HW_Q_CELL_TEMP, HW_Q_CELL_TEMP};
-    if (++slow_tick[idx] >= 5) {
+    if (++slow_tick[idx] >= 3) {
       slow_tick[idx] = 0;
       hw_q_idx = slow_q[idx];
       if (++slow_q[idx] >= HW_Q_COUNT)
