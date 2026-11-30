@@ -59,13 +59,13 @@ enum HwQueryId : uint8_t {
   HW_Q_PCB_TEMP, // 0x020B ×2: температура плати BMS (U32 °C)
   HW_Q_SERIAL,   // 0x0211 ×10: серійний номер (20 байтів ASCII)
   HW_Q_MODEL,    // 0x0332 ×12: модель акумулятора (ESM-48100U2)
-  HW_Q_CYCLES,   // 0x7D6B ×1: Accumulated Cycle Times (повні цикли)
+  HW_Q_CYCLES,   // 0x7D6B ×2: Accumulated Cycle Times (U32 BE)
   HW_Q_COUNT
 };
 
 static const HwQuery HW_QUERIES[HW_Q_COUNT] = {
     {0x0000, 7}, {0x0042, 9}, {0x0022, 15},
-    {0x0012, 15}, {0x0101, 15}, {0x020B, 2}, {0x0211, 10}, {0x0332, 12}, {0x7D6B, 1},
+    {0x0012, 15}, {0x0101, 15}, {0x020B, 2}, {0x0211, 10}, {0x0332, 12}, {0x7D6B, 2},
 };
 
 
@@ -337,7 +337,7 @@ typedef struct {
   int16_t t_max;         // 0x0005 °C
   int16_t t_min;         // 0x0006 °C
   int16_t pcb_temp;      // 0x020B °C (температура плати BMS)
-  uint32_t cycles;       // 0x7D6B U16 BE
+  uint32_t cycles;       // 0x7D6B..0x7D6C U32 BE
   uint32_t ah;           // 0x0044–0x0045 U32 BE
   uint16_t alarm[5];     // 0x0046..0x004A (бітові мапи — §5.4)
   uint8_t ncell;         // 0x010F
@@ -906,8 +906,9 @@ static uint8_t hw_parse_response(uint8_t addr_idx, uint8_t q) {
   case HW_Q_MODEL: // 0x0332 ×12: модель (транслюється в PCS-485 дзеркало)
     break;
 
-  case HW_Q_CYCLES: // 0x7D6B ×1: Accumulated Cycle Times (U16 BE)
-    m->cycles = ((uint16_t)d[0] << 8) | d[1];
+  case HW_Q_CYCLES: // 0x7D6B ×2: Accumulated Cycle Times (U32 BE)
+    m->cycles = ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) |
+                ((uint32_t)d[2] << 8) | d[3];
     break;
 
   default:
